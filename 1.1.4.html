@@ -932,6 +932,8 @@ function jbSync(){
     if(me){remoteStars[me]=myBuck;saveLocal(STAR_KEY,myBuck)}
     // 留言（共享，跨设备可见）
     if(n.notes){Object.keys(n.notes).forEach(function(k){notes[k]=n.notes[k]});saveLocal(NOTE_KEY,notes)}
+    // 每卡留言计数 = 该卡留言条数
+    D.cards.forEach(function(c){var l=(notes[c.id]||[]).length;if(l)c.noteCount=l});
     return true;
   });
 }
