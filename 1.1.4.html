@@ -911,38 +911,62 @@ var JB_BASE="https://api.jsonbin.io/v3/b/";
 function jbHeaders(){var h={"Content-Type":"application/json"};if(BK&&BK.key)h["X-Master-Key"]=BK.key;return h}
 function jbRead(binId,fb){if(!BK||!binId)return Promise.resolve(fb);return fetch(JB_BASE+binId+"/latest",{headers:jbHeaders()}).then(function(r){if(!r.ok)return fb;return r.json().then(function(j){return (j&&j.record!=null)?j.record:fb})}).catch(function(){return fb})}
 function jbWrite(binId,v){if(!BK||!binId)return Promise.resolve(false);return fetch(JB_BASE+binId,{method:"PUT",headers:jbHeaders(),body:JSON.stringify(v)}).then(function(r){return r.ok}).catch(function(){return false})}
+/* 远端 star 结构：{stars:{昵称:{id:1,...},...},_t}，按昵称分桶，各人收藏互不干扰 */
+var remoteStars={};   // 所有昵称的收藏桶
+var myBuck=null;      // 我的昵称对应桶
+function starCountOf(id){var n=0;Object.keys(remoteStars).forEach(function(nk){if(remoteStars[nk]&&remoteStars[nk][id])n++});return n}
+function isStarred(id){return !!(myBuck&&myBuck[id])}
 /* 从 JSONBin 拉取收藏/留言合并进本地 */
 function jbSync(){
   if(!BK)return Promise.resolve(false);
   return Promise.all([jbRead(BK.starBin,{}),jbRead(BK.noteBin,{})]).then(function(arr){
     var s=arr[0]||{},n=arr[1]||{};
-    if(s.stars){Object.keys(s.stars).forEach(function(k){if(s.stars[k])myStars[k]=1});saveLocal(STAR_KEY,myStars)}
+    remoteStars=(s.stars||{});
+    // 计数：每卡 starCount = 所有桶含该 id 的桶数
+    var agg={};
+    Object.keys(remoteStars).forEach(function(nk){var b=remoteStars[nk]||{};Object.keys(b).forEach(function(id){agg[id]=(agg[id]||0)+1})});
+    D.cards.forEach(function(c){if(agg[c.id]!=null)c.starCount=agg[c.id]});
+    // 我的收藏 = 我的昵称桶（合并本地遗留的同昵称）
+    var me=myNick();myBuck=me&&remoteStars[me]?remoteStars[me]:{};
+    Object.keys(myStars).forEach(function(k){if(myStars[k]&&me)myBuck[k]=1});
+    if(me){remoteStars[me]=myBuck;saveLocal(STAR_KEY,myBuck)}
+    // 留言（共享，跨设备可见）
     if(n.notes){Object.keys(n.notes).forEach(function(k){notes[k]=n.notes[k]});saveLocal(NOTE_KEY,notes)}
     return true;
   });
 }
-/* 收藏写JSONBin：{stars:{id:1,...},_t:时间戳} */
-function jbSaveStars(){if(!BK)return;var v={stars:myStars,_t:Date.now()};jbWrite(BK.starBin,v)}
-/* 留言写JSONBin：{notes:{id:[{who,when,text},...]},_t:时间戳} */
+/* 收藏写JSONBin：{stars:{昵称:{id:1,...}},_t}，按昵称分桶写回 */
+function jbSaveStars(){
+  if(!BK)return;
+  var me=myNick();
+  if(!me)return;                       // 匿名不共享收藏，仅本地
+  remoteStars[me]=myBuck||{};
+  var v={stars:remoteStars,_t:Date.now()};
+  jbWrite(BK.starBin,v);
+}
+/* 留言写JSONBin：{notes:{id:[{who,when,text},...]},_t:时间戳}（共享，团队都可见） */
 function jbSaveNotes(){if(!BK)return;var v={notes:notes,_t:Date.now()};jbWrite(BK.noteBin,v)}
 /* 我的昵称 */
 function myNick(){return (localStorage.getItem("v3_nick")||"").trim()}
 function setNick(n){n=(n||"").trim();if(n)localStorage.setItem("v3_nick",n);return n}
-/* 收藏集合：id → 1 */
+/* 我的收藏集合（本地镜像，id → 1） */
 var myStars=loadLocal(STAR_KEY,{});
 function isStarred(id){return !!myStars[id]}
 function toggleStar(id){
   var api=API_BASE?API_BASE+"/api/star":"";
-  var doing=!myStars[id];
-  if(doing)myStars[id]=1;else delete myStars[id];
+  var me=myNick();
+  if(!me&&BK){alert("请先在上方输入昵称，收藏才能跨设备同步");return}
+  var doing=!isStarred(id);
+  if(doing){if(!myBuck)myBuck={};myBuck[id]=1;myStars[id]=1}
+  else{if(myBuck)delete myBuck[id];delete myStars[id]}
   saveLocal(STAR_KEY,myStars);
   if(BK)jbSaveStars();
-  var c=findCard(id);if(c){c.starCount=(c.starCount||0)+(doing?1:-1)}
+  var c=findCard(id);if(c){c.starCount=starCountOf(id)}
   // 同步按钮态
   var btn=$('[data-star="'+id+'"]');
-  if(btn){btn.classList.toggle("on",doing);btn.querySelector(".sc-icon").textContent=doing?"★":"☆";var cnt=btn.querySelector(".cnt");if(cnt)cnt.textContent=(findCard(id).starCount||0)}
+  if(btn){btn.classList.toggle("on",doing);btn.querySelector(".sc-icon").textContent=doing?"★":"☆";var cnt=btn.querySelector(".cnt");if(cnt)cnt.textContent=starCountOf(id)}
   if(!api&&!BK)return;
-  if(api)fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:id,nick:myNick(),on:doing})})
+  if(api)fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:id,nick:me,on:doing})})
     .catch(function(){});
 }
 /* 留言：id → [{who,when,text}] */
