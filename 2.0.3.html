@@ -523,7 +523,7 @@ table.cmp-tbl td.dim{font-weight:650;background:#f8fafc;width:150px}
             <button id="mcOut" title="缩小">－</button>
             <button id="mcReset" class="mc-reset" title="复位">复位</button>
           </div>
-          <div class="vp-map-zoom" id="vpMapZoom">100%</div>
+          <div class="vp-map-zoom" id="vpMapZoom">100% · 视野517点</div>
           <svg id="vpMap" class="vp-map-svg" viewBox="0 0 1000 780" preserveAspectRatio="xMidYMid meet"></svg>
           <div id="vpMapTip" class="vp-map-tip"></div>
           <div id="vpMapLegend" class="vp-map-legend"></div>
@@ -939,11 +939,18 @@ var MAP_VIEW=null, MAP_BASE={x:0,y:0,w:1000,h:780}, MAP_BOUND=false, MAP_SUPPRES
 function mapApplyView(){
   var svg=$("#vpMap");if(!svg||!MAP_VIEW)return;
   svg.setAttribute('viewBox',MAP_VIEW.x+' '+MAP_VIEW.y+' '+MAP_VIEW.w+' '+MAP_VIEW.h);
-  var z=$("#vpMapZoom");if(z)z.textContent=Math.round(MAP_BASE.w/MAP_VIEW.w*100)+'%';
-  // 圆点大小随缩放联动：全图(100%)时缩小到 45%，放大到 220% 时恢复原尺寸；
-  // 这样未放大时不拥挤，放大后点随之变大且更易点中。
-  var zoom=MAP_BASE.w/MAP_VIEW.w;                 // 1 = 全图, 越大越放大
-  var k=Math.min(1,0.45+0.55*Math.min(1,Math.max(0,(zoom-1)/1.2)));
+  // 先算当前视野内点数：既给缩放标签显示，也驱动圆点大小。
+  var pts=(D.shmap&&D.shmap.points)||[];
+  var vx0=MAP_VIEW.x,vy0=MAP_VIEW.y,vx1=vx0+MAP_VIEW.w,vy1=vy0+MAP_VIEW.h;
+  var vis=0;
+  for(var i=0;i<pts.length;i++){var pp=pts[i];if(pp.x>=vx0&&pp.x<=vx1&&pp.y>=vy0&&pp.y<=vy1)vis++;}
+  var z=$("#vpMapZoom");if(z){
+    var zp=Math.round(MAP_BASE.w/MAP_VIEW.w*100);
+    z.textContent=(zp>1000?(zp/100).toFixed(0)+'x':zp+'%')+' · 视野'+vis+'点';
+  }
+  // 圆点大小与「当前视野内点数」联动：视野内 >30 个点时一律保持很小的点（不拥挤）；
+  // 只有放大到视野内 ≤30 个点时，点才随继续放大逐渐变大、更易点中。
+  var k=vis>30?0.30:(0.30+0.70*(1-Math.max(0,Math.min(30,vis))/30));
   $$(".vpt",svg).forEach(function(c){
     var base=Number(c.getAttribute("data-base-r")||c.getAttribute("r"));
     if(!c.getAttribute("data-base-r"))c.setAttribute("data-base-r",base);
@@ -959,7 +966,7 @@ function mapResetView(){
 function mapZoomAt(factor,cx,cy){
   if(!MAP_VIEW)return;
   var nw=MAP_VIEW.w*factor,nh=MAP_VIEW.h*factor;
-  var minW=MAP_BASE.w/8,maxW=MAP_BASE.w/0.55;
+  var minW=MAP_BASE.w/60,maxW=MAP_BASE.w/0.55;
   if(nw<minW||nw>maxW)return;
   MAP_VIEW.x=cx-(cx-MAP_VIEW.x)*factor;
   MAP_VIEW.y=cy-(cy-MAP_VIEW.y)*factor;
@@ -978,7 +985,7 @@ function bindMapZoomPan(){
   svg.addEventListener("wheel",function(e){
     e.preventDefault();
     var a=mapScreenToView(svg,e.clientX,e.clientY);
-    mapZoomAt(e.deltaY<0?0.85:1.18,a.x,a.y);
+    mapZoomAt(e.deltaY<0?0.94:1.06,a.x,a.y);
   },{passive:false});
   var dragging=false,lastX=0,lastY=0,moved=false;
   svg.addEventListener("mousedown",function(e){
@@ -1000,7 +1007,7 @@ function bindMapZoomPan(){
   });
   svg.addEventListener("dblclick",function(e){
     var a=mapScreenToView(svg,e.clientX,e.clientY);
-    mapZoomAt(0.6,a.x,a.y);
+    mapZoomAt(0.72,a.x,a.y);
   });
   var bIn=$("#mcIn"),bOut=$("#mcOut"),bR=$("#mcReset");
   if(bIn)bIn.addEventListener("click",function(){mapZoomAt(0.8,MAP_VIEW.x+MAP_VIEW.w/2,MAP_VIEW.y+MAP_VIEW.h/2)});
