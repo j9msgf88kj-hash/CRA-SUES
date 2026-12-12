@@ -940,6 +940,16 @@ function mapApplyView(){
   var svg=$("#vpMap");if(!svg||!MAP_VIEW)return;
   svg.setAttribute('viewBox',MAP_VIEW.x+' '+MAP_VIEW.y+' '+MAP_VIEW.w+' '+MAP_VIEW.h);
   var z=$("#vpMapZoom");if(z)z.textContent=Math.round(MAP_BASE.w/MAP_VIEW.w*100)+'%';
+  // 圆点大小随缩放联动：全图(100%)时缩小到 45%，放大到 220% 时恢复原尺寸；
+  // 这样未放大时不拥挤，放大后点随之变大且更易点中。
+  var zoom=MAP_BASE.w/MAP_VIEW.w;                 // 1 = 全图, 越大越放大
+  var k=Math.min(1,0.45+0.55*Math.min(1,Math.max(0,(zoom-1)/1.2)));
+  $$(".vpt",svg).forEach(function(c){
+    var base=Number(c.getAttribute("data-base-r")||c.getAttribute("r"));
+    if(!c.getAttribute("data-base-r"))c.setAttribute("data-base-r",base);
+    c.setAttribute("r",(base*k).toFixed(2));
+    c.setAttribute("stroke-width",(0.8*k).toFixed(2));
+  });
 }
 function mapResetView(){
   if(!MAP_VIEW)return;
